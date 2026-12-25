@@ -1,7 +1,8 @@
 ﻿
 import { prisma } from "../config/database";
 
-const DEMO_MATCH_ID = "demo";
+const DEMO_MATCH_PREFIX = "demo";
+const DEMO_LOCK_ID = 42020261223;
 
 const indiaPlayers = [
   "Rohit Sharma",
@@ -31,9 +32,53 @@ const australiaPlayers = [
   "Josh Hazlewood",
 ];
 
+function getNextDemoMatchId(existingIds: string[]): string {
+  let highestNumber = 0;
+
+  for (const id of existingIds) {
+    if (id === DEMO_MATCH_PREFIX) {
+      highestNumber = Math.max(highestNumber, 1);
+      continue;
+    }
+
+    const match = id.match(/^demo-(\d+)$/);
+
+    if (match) {
+      highestNumber = Math.max(
+        highestNumber,
+        Number(match[1])
+      );
+    }
+  }
+
+  return highestNumber === 0
+    ? DEMO_MATCH_PREFIX
+    : `${DEMO_MATCH_PREFIX}-${highestNumber + 1}`;
+}
+
+/**
+ * Match only valid demo fixture IDs:
+ * demo, demo-2, demo-3, etc.
+ *
+ * This avoids accidentally including unrelated IDs
+ * such as demolition-test.
+ */
+const demoMatchIdFilter = {
+  OR: [
+    { id: DEMO_MATCH_PREFIX },
+    { id: { startsWith: `${DEMO_MATCH_PREFIX}-` } },
+  ],
+};
+
+/**
+ * Ensure that a separate demo fixture is LIVE.
+ *
+ * Completed matches are never reset or reused.
+ * Every new fixture receives its own players and MatchState.
+ */
 export async function ensureLiveDemoMatch(): Promise<string> {
   return prisma.$transaction(async (tx) => {
-    // Serialize demo initialization across backend instances.
+    // Prevent concurrent backend instances creating duplicate fixtures.
     await tx.$queryRaw`
       SELECT 1 AS locked
       FROM (
@@ -41,103 +86,40 @@ export async function ensureLiveDemoMatch(): Promise<string> {
       ) AS advisory_lock
     `;
 
-    const existingMatch = await tx.match.findUnique({
+    // Reuse an existing LIVE demo fixture if one exists.
+    const liveMatch = await tx.match.findFirst({
       where: {
-        id: DEMO_MATCH_ID,
+        ...demoMatchIdFilter,
+        status: "LIVE",
+      },
+      orderBy: {
+        createdAt: "desc",
       },
       select: {
         id: true,
-        status: true,
       },
     });
 
-    // Never reset a match that is already running.
-    if (existingMatch?.status === "LIVE") {
-      return DEMO_MATCH_ID;
+    if (liveMatch) {
+      return liveMatch.id;
     }
 
-    // Reuse the existing match and preserve all historical records.
-    if (existingMatch) {
-      const [state, players] = await Promise.all([
-        tx.matchState.findUnique({
-          where: {
-            matchId: DEMO_MATCH_ID,
-          },
-        }),
-        tx.player.findMany({
-          where: {
-            matchId: DEMO_MATCH_ID,
-          },
-        }),
-      ]);
+    // Find all previous demo fixture IDs.
+    const existingMatches = await tx.match.findMany({
+      where: demoMatchIdFilter,
+      select: {
+        id: true,
+      },
+    });
 
-      if (!state) {
-        throw new Error("Existing demo match has no MatchState.");
-      }
+    const nextMatchId = getNextDemoMatchId(
+      existingMatches.map((match) => match.id)
+    );
 
-      const striker = players.find(
-        (player) => player.name === "Rohit Sharma"
-      );
-
-      const nonStriker = players.find(
-        (player) => player.name === "Virat Kohli"
-      );
-
-      if (!striker || !nonStriker) {
-        throw new Error(
-          "Could not find the opening batters for the existing demo match."
-        );
-      }
-
-      const nextCycleNumber = state.cycleNumber + 1;
-
-      // Reset match state while preserving globally increasing ball sequence.
-      await tx.matchState.update({
-        where: {
-          matchId: DEMO_MATCH_ID,
-        },
-        data: {
-          cycleNumber: nextCycleNumber,
-          currentInnings: 1,
-          currentRuns: 0,
-          wickets: 0,
-          legalBalls: 0,
-          currentOver: 1,
-          strikerId: striker.id,
-          nonStrikerId: nonStriker.id,
-          nextBatterIndex: 2,
-          maxOvers: 20,
-          firstInningsRuns: null,
-          targetRuns: null,
-        },
-      });
-
-      await tx.match.update({
-        where: {
-          id: DEMO_MATCH_ID,
-        },
-        data: {
-          status: "LIVE",
-        },
-      });
-
-      console.log("--------------------------------");
-      console.log("DEMO MATCH RESTARTED");
-      console.log("Match ID:", DEMO_MATCH_ID);
-      console.log("Cycle:", nextCycleNumber);
-      console.log("Teams: India vs Australia");
-      console.log("Historical balls preserved");
-      console.log("Next sequence:", state.nextSeq);
-      console.log("Status: LIVE");
-      console.log("--------------------------------");
-
-      return DEMO_MATCH_ID;
-    }
-
-    // Create the fixed demo match only if it does not exist.
+    // Create a completely independent match.
     await tx.match.create({
       data: {
-        id: DEMO_MATCH_ID,
+        id: nextMatchId,
         teamA: "India",
         teamB: "Australia",
         status: "LIVE",
@@ -147,12 +129,12 @@ export async function ensureLiveDemoMatch(): Promise<string> {
     await tx.player.createMany({
       data: [
         ...indiaPlayers.map((name) => ({
-          matchId: DEMO_MATCH_ID,
+          matchId: nextMatchId,
           name,
           teamName: "India",
         })),
         ...australiaPlayers.map((name) => ({
-          matchId: DEMO_MATCH_ID,
+          matchId: nextMatchId,
           name,
           teamName: "Australia",
         })),
@@ -161,7 +143,7 @@ export async function ensureLiveDemoMatch(): Promise<string> {
 
     const players = await tx.player.findMany({
       where: {
-        matchId: DEMO_MATCH_ID,
+        matchId: nextMatchId,
       },
     });
 
@@ -179,9 +161,10 @@ export async function ensureLiveDemoMatch(): Promise<string> {
       );
     }
 
+    // Initialize a fresh innings state for this fixture.
     await tx.matchState.create({
       data: {
-        matchId: DEMO_MATCH_ID,
+        matchId: nextMatchId,
         nextSeq: 1,
         cycleNumber: 1,
         currentInnings: 1,
@@ -199,15 +182,13 @@ export async function ensureLiveDemoMatch(): Promise<string> {
     });
 
     console.log("--------------------------------");
-    console.log("NEW DEMO MATCH CREATED");
-    console.log("Match ID:", DEMO_MATCH_ID);
-    console.log("Cycle: 1");
+    console.log("NEW DEMO FIXTURE CREATED");
+    console.log("Match ID:", nextMatchId);
     console.log("Teams: India vs Australia");
     console.log("Players:", players.length);
-    console.log("Opening batters: Rohit Sharma and Virat Kohli");
     console.log("Status: LIVE");
     console.log("--------------------------------");
 
-    return DEMO_MATCH_ID;
+    return nextMatchId;
   });
 }

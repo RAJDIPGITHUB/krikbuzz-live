@@ -203,7 +203,8 @@ function getBattingPlayers(
   }
 
   return ordered.filter(
-    (player): player is NonNullable<typeof player> => player !== undefined
+    (player): player is NonNullable<typeof player> =>
+      player !== undefined
   );
 }
 
@@ -215,13 +216,12 @@ function swapStrike<T>(a: T, b: T): [T, T] {
  * Generate, save and broadcast AI commentary asynchronously.
  * Commentary never blocks the ball broadcast.
  */
-
 async function generateAndBroadcastCommentary(
   match: {
     id: string;
     teamA: string;
     teamB: string;
-     playerNames: string[];
+    playerNames: string[];
   },
   ball: {
     id: string;
@@ -240,41 +240,41 @@ async function generateAndBroadcastCommentary(
 ): Promise<void> {
   try {
     const ballPlayers = await prisma.ball.findUnique({
-  where: {
-    id: ball.id,
-  },
-  select: {
-    batter: {
-      select: {
-        name: true,
+      where: {
+        id: ball.id,
       },
-    },
-    bowler: {
       select: {
-        name: true,
+        batter: {
+          select: {
+            name: true,
+          },
+        },
+        bowler: {
+          select: {
+            name: true,
+          },
+        },
       },
-    },
-  },
-});
+    });
 
-const commentary = await generateBallCommentary({
-  teamA: match.teamA,
-  teamB: match.teamB,
-  batterName: ballPlayers?.batter.name ?? null,
-  bowlerName: ballPlayers?.bowler.name ?? null,
-  innings: ball.innings,
-  overNumber: ball.overNumber,
-  deliveryNumber: ball.deliveryNumber,
-  batterRuns: ball.batterRuns,
-  totalRuns: ball.totalRuns,
-  extras: ball.extras,
-  isWicket: ball.isWicket,
-  wicketType: ball.wicketType,
-  playerNames: match.playerNames,
-  currentRuns,
-  currentWickets,
-  legalBalls,
-});
+    const commentary = await generateBallCommentary({
+      teamA: match.teamA,
+      teamB: match.teamB,
+      batterName: ballPlayers?.batter.name ?? null,
+      bowlerName: ballPlayers?.bowler.name ?? null,
+      innings: ball.innings,
+      overNumber: ball.overNumber,
+      deliveryNumber: ball.deliveryNumber,
+      batterRuns: ball.batterRuns,
+      totalRuns: ball.totalRuns,
+      extras: ball.extras,
+      isWicket: ball.isWicket,
+      wicketType: ball.wicketType,
+      playerNames: match.playerNames,
+      currentRuns,
+      currentWickets,
+      legalBalls,
+    });
 
     const savedCommentary = await prisma.aiCommentary.create({
       data: {
@@ -289,7 +289,6 @@ const commentary = await generateBallCommentary({
     });
 
     broadcastCommentary(match.id, savedCommentary);
-
   } catch (error) {
     console.error(
       `Commentary persistence or broadcast failed for match ${match.id}:`,
@@ -298,11 +297,19 @@ const commentary = await generateBallCommentary({
   }
 }
 
-
 /**
  * Simulate one delivery for a specific match.
  */
-export async function simulateBall(matchId: string): Promise<{ ball: Prisma.BallGetPayload<{}>; deliveryNumber: number; currentRuns: number; currentWickets: number; legalBalls: number; inningsEnded: boolean } | null> {
+export async function simulateBall(
+  matchId: string
+): Promise<{
+  ball: Prisma.BallGetPayload<{}>;
+  deliveryNumber: number;
+  currentRuns: number;
+  currentWickets: number;
+  legalBalls: number;
+  inningsEnded: boolean;
+} | null> {
   if (matchesInProgress.has(matchId)) return null;
 
   matchesInProgress.add(matchId);
@@ -441,7 +448,6 @@ export async function simulateBall(matchId: string): Promise<{ ball: Prisma.Ball
           const nextBatter = batters[nextBatterIndex];
 
           nextBatterIndex += 1;
-
           strikerId = nextBatter?.id ?? null;
         }
 
@@ -508,48 +514,18 @@ export async function simulateBall(matchId: string): Promise<{ ball: Prisma.Ball
           );
         }
 
+        // Second innings finished: complete this match permanently.
+        // The next simulator cycle will create a new demo fixture.
         if (inningsEnded && state.currentInnings === 2) {
-  if (match.id === "demo") {
-    // The fixed demo match immediately starts a new cycle.
-    // Historical balls and global sequence numbers are preserved.
-    const nextCycleBatters = getBattingPlayers(
-      match.players,
-      match.teamA
-    );
+          await tx.match.update({
+            where: { id: match.id },
+            data: { status: "COMPLETED" },
+          });
 
-    nextState = {
-      nextSeq: state.nextSeq + 1,
-      cycleNumber: state.cycleNumber + 1,
-      currentInnings: 1,
-      currentRuns: 0,
-      wickets: 0,
-      legalBalls: 0,
-      currentOver: 1,
-      strikerId: nextCycleBatters[0].id,
-      nonStrikerId: nextCycleBatters[1].id,
-      nextBatterIndex: 2,
-      maxOvers: MAX_OVERS,
-      firstInningsRuns: null,
-      targetRuns: null,
-    };
-
-    console.log(
-      `DEMO CYCLE ${state.cycleNumber} COMPLETED. ` +
-      `Starting cycle ${state.cycleNumber + 1}. ` +
-      `Next sequence: ${state.nextSeq + 1}`
-    );
-  } else {
-    // Normal matches still complete normally.
-    await tx.match.update({
-      where: { id: match.id },
-      data: { status: "COMPLETED" },
-    });
-
-    console.log(
-      `MATCH COMPLETED: ${match.teamA} vs ${match.teamB}`
-    );
-  }
-}
+          console.log(
+            `MATCH COMPLETED: ${match.teamA} vs ${match.teamB} (${match.id})`
+          );
+        }
 
         await tx.matchState.update({
           where: { matchId: match.id },
@@ -662,7 +638,7 @@ export async function simulateBall(matchId: string): Promise<{ ball: Prisma.Ball
 
 /**
  * Find every LIVE match and simulate one delivery for each.
- * Only one complete simulation cycle may run at a time.
+ * Create a new demo fixture only when no demo fixture is LIVE.
  */
 async function simulateLiveMatches(): Promise<void> {
   if (simulatorCycleRunning) {
@@ -673,7 +649,7 @@ async function simulateLiveMatches(): Promise<void> {
   simulatorCycleRunning = true;
 
   try {
-    // Ensure that the fixed demo match is always live.
+    // Reuse the current LIVE demo fixture or create the next unique one.
     await ensureLiveDemoMatch();
 
     const liveMatches = await prisma.match.findMany({
@@ -694,15 +670,15 @@ async function simulateLiveMatches(): Promise<void> {
 
     // Process sequentially to reduce database transaction contention.
     for (const match of activeMatches) {
-  try {
-    await simulateBall(match.id);
-  } catch (error) {
-    console.error(
-      `Automatic simulation failed for match ${match.id}:`,
-      error
-    );
-  }
-}
+      try {
+        await simulateBall(match.id);
+      } catch (error) {
+        console.error(
+          `Automatic simulation failed for match ${match.id}:`,
+          error
+        );
+      }
+    }
   } catch (error) {
     console.error("Live match simulation cycle failed:", error);
   } finally {
