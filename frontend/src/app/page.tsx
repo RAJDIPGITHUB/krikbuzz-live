@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import LiveMatchFeed from "@/components/LiveMatchFeed";
@@ -95,8 +95,6 @@ function shortName(name: string): string {
 async function HomeContent() {
 
   await connection();
-
-  const matches = await getMatches();
 
   const allMatches = await getMatches();
 

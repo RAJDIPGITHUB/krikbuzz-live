@@ -42,22 +42,33 @@ export default function PredictionPanel({
   const [submitted, setSubmitted] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
 
-  const upcomingOver = Math.floor(legalBalls / 6) + 1 + (legalBalls % 6 === 0 ? 0 : 1);
+  const upcomingOver =
+    Math.floor(legalBalls / 6) +
+    1 +
+    (legalBalls % 6 === 0 ? 0 : 1);
 
   const canPredict =
     matchStatus === "LIVE" &&
     innings >= 1 &&
-    upcomingOver <= maxOvers
+    upcomingOver <= maxOvers;
 
   useEffect(() => {
-    setLoggedIn(Boolean(getToken()));
+    const timer = setTimeout(() => {
+      setLoggedIn(Boolean(getToken()));
+    }, 0);
+
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
-    setSelected(null);
-    setMessage("");
-    setError("");
-    setSubmitted(false);
+    const timer = setTimeout(() => {
+      setSelected(null);
+      setMessage("");
+      setError("");
+      setSubmitted(false);
+    }, 0);
+
+    return () => clearTimeout(timer);
   }, [cycleNumber, innings, upcomingOver]);
 
   async function submitPrediction() {
@@ -116,6 +127,7 @@ export default function PredictionPanel({
           <div className="eyebrow">MAKE YOUR CALL</div>
           <h2>Over prediction</h2>
         </div>
+
         <span className="competition">
           {matchStatus === "LIVE" ? "LIVE GAME" : matchStatus}
         </span>
@@ -156,11 +168,15 @@ export default function PredictionPanel({
       )}
 
       {error && (
-        <p className="prediction-error" role="alert">{error}</p>
+        <p className="prediction-error" role="alert">
+          {error}
+        </p>
       )}
 
       {message && (
-        <p className="prediction-success" role="status">{message}</p>
+        <p className="prediction-success" role="status">
+          {message}
+        </p>
       )}
 
       {!canPredict && matchStatus === "LIVE" && (

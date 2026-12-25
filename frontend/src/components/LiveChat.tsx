@@ -1,6 +1,12 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { getToken, getProfile, User } from "@/lib/auth";
 
 const API_URL =
@@ -35,6 +41,7 @@ export default function LiveChat({ matchId }: Props) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [connected, setConnected] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -52,6 +59,7 @@ export default function LiveChat({ matchId }: Props) {
       }
 
       setMessages(data.messages ?? []);
+      setError("");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to load chat."
@@ -62,7 +70,9 @@ export default function LiveChat({ matchId }: Props) {
   }, [matchId]);
 
   useEffect(() => {
-    void loadMessages();
+    const initialLoad = setTimeout(() => {
+      void loadMessages();
+    }, 0);
 
     const token = getToken();
 
@@ -71,7 +81,27 @@ export default function LiveChat({ matchId }: Props) {
         .then(setUser)
         .catch(() => setUser(null));
     }
+
+    return () => {
+      clearTimeout(initialLoad);
+    };
   }, [loadMessages]);
+
+  // Keep the delete-window calculation out of the render phase.
+  useEffect(() => {
+    const initialClock = setTimeout(() => {
+      setCurrentTime(Date.now());
+    }, 0);
+
+    const clockInterval = setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 10000);
+
+    return () => {
+      clearTimeout(initialClock);
+      clearInterval(clockInterval);
+    };
+  }, []);
 
   useEffect(() => {
     let socket: WebSocket | null = null;
@@ -253,10 +283,12 @@ export default function LiveChat({ matchId }: Props) {
 
     if (user.role === "ADMIN") return true;
 
+    const messageTime = new Date(message.createdAt).getTime();
+
     return (
+      currentTime > 0 &&
       message.userId === user.id &&
-      Date.now() - new Date(message.createdAt).getTime() <=
-        DELETE_WINDOW_MS
+      currentTime - messageTime <= DELETE_WINDOW_MS
     );
   }
 

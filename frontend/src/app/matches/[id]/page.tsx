@@ -1,3 +1,4 @@
+
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
@@ -97,18 +98,6 @@ async function getBalls(match: Match): Promise<Ball[]> {
   }
 }
 
-function formatOvers(balls: number): string {
-  return `${Math.floor(balls / 6)}.${balls % 6}`;
-}
-
-function getBallLabel(ball: Ball): string {
-  if (ball.isWicket) return "W";
-  if (ball.extraType === "WIDE") return "Wd";
-  if (ball.extraType === "NO_BALL") return "Nb";
-  if (ball.totalRuns === 0) return "·";
-  return String(ball.totalRuns);
-}
-
 async function MatchPageContent({
   params,
 }: {
@@ -124,10 +113,6 @@ async function MatchPageContent({
 
   const balls = await getBalls(match);
   const state = match.state;
-
-  const currentInningsBalls = balls.filter(
-    (ball) => ball.innings === (state?.currentInnings ?? 1)
-  );
 
   const latestCommentary = [...balls]
     .reverse()

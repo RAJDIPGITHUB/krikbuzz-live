@@ -49,11 +49,18 @@ export default function LeaderboardPanel({ matchId }: Props) {
   }, [matchId]);
 
   useEffect(() => {
-    fetchLeaderboard();
+    const initialFetch = setTimeout(() => {
+      void fetchLeaderboard();
+    }, 0);
 
-    const interval = setInterval(fetchLeaderboard, 15000);
+    const interval = setInterval(() => {
+      void fetchLeaderboard();
+    }, 15000);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initialFetch);
+      clearInterval(interval);
+    };
   }, [fetchLeaderboard]);
 
   return (
@@ -70,7 +77,9 @@ export default function LeaderboardPanel({ matchId }: Props) {
       {loading ? (
         <p className="muted">Loading leaderboard...</p>
       ) : error ? (
-        <p className="prediction-error" role="alert">{error}</p>
+        <p className="prediction-error" role="alert">
+          {error}
+        </p>
       ) : entries.length === 0 ? (
         <p className="muted">
           No predictions yet. Be the first to make your prediction!
