@@ -23,9 +23,23 @@ const PORT = Number(process.env.PORT) || 4000;
 // Middleware
 app.use(helmet());
 
+const allowedOrigins = (
+  process.env.FRONTEND_URLS || "http://localhost:3000"
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: "http://localhost:3000"
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
+    credentials: true
   })
 );
 

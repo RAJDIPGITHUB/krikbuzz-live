@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import MatchCentreLive from "@/components/MatchCentreLive";
 
 const API_URL =
-  process.env.API_URL || "http://localhost:4000";
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
 type MatchState = {
   cycleNumber: number;
